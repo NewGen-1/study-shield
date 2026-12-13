@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blocked — Study Shield</title>
+  <style>
+    :root {
+      --bg: #0d1424;
+      --surface: #161f33;
+      --border: #343c48;
+      --text: #e9edf3;
+      --muted: #a1aaba;
+      --primary: #8de6d5;
+      --primary-hover: #b2f4e6;
+
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 520px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      padding: 0 28px 26px;
+      text-align: center;
+      box-shadow: 0 20px 70px #0004;
+    }
+
+    .masthead {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 75px;
+      background: #1b2945;
+      color: white;
+      margin: 0 -28px 24px;
+      padding: 0 28px;
+      font-weight: 650;
+      font-size: 20px;
+      letter-spacing: -.5px;
+    }
+
+    .icon {
+      width: 36px;
+      height: 36px;
+    }
+
+    .pill {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      background: #29384b;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 5px;
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      overflow-wrap: anywhere;
+      font-size: 25px;
+      letter-spacing: -.6px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .desc {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+      margin-bottom: 18px;
+    }
+
+    .blocked-url {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+      color: var(--text);
+      word-break: break-all;
+      margin-bottom: 22px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .btn-primary {
+      background: #8de6d5;
+      color: #142235;
+    }
+
+    .btn-primary:hover {
+      background: #b2f4e6;
+    }
+
+    .btn-secondary {
+      background: #0d1424;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: #303a49;
+    }
+
+    .allowed-section {
+      border-top: 1px solid var(--border);
+      padding-top: 18px;
+    }
+
+    .allowed-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 10px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+    }
+
+    .chip {
+      text-decoration: none;
+      color: var(--text);
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .chip:hover {
+      background: #2b4056;
+    }
+
+    .note {
+      margin-top: 18px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="masthead"><img src="icons/hourglass128.png" alt="" class="icon" />Study Shield</div>
+    <div id="statusPill" class="pill">STUDY SHIELD ACTIVE</div>
+    <h1 id="pageTitle">Back to your study session</h1>
+    <p id="pageDesc" class="desc">
+      This site is outside your allowed list. Choose a saved site or open a study file.
+    </p>
+    <div id="blockedUrlBox" class="blocked-url"></div>
+
+    <div class="actions">
+      <button id="newTabBtn" class="btn btn-secondary" type="button">Open New Tab</button>
+      <button id="openFileBtn" class="btn btn-primary" type="button">Open File from Device</button>
+    </div>
+
+    <section class="allowed-section">
+      <div class="allowed-title">Your Allowed Sites</div>
+      <div id="allowedChips" class="chips"></div>
+    </section>
+
+    <p class="note">
+      Local files, PDFs and browser pages are always available.
+    </p>
+  </main>
+
+  <script type="module" src="blocked.js"></script>
+</body>
+</html>

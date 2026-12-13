@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Study Shield</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="icons/hourglass128.png" alt="" class="logo" />
+        <h1>Study Shield</h1>
+      </div>
+      <div class="header-badges">
+        <span id="ytBadge" class="badge badge-yt-on" title="YouTube Shield">SHIELD ON</span>
+        <span id="statusBadge" class="badge badge-off" title="Study Shield">OFF</span>
+      </div>
+    </header>
+
+    <!-- Shield navigation -->
+    <div id="segmentedSlider" class="segmented-slider three-tabs" role="tablist" aria-orientation="horizontal" aria-label="Shield panels">
+      <button id="tabFocusBtn" class="seg-btn active" type="button" role="tab" aria-selected="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 8 10-5 10 5-10 5zM6 10v6q6 5 12 0v-6M22 8v7"/></svg>
+        Study Shield
+      </button>
+      <button id="tabYtBtn" class="seg-btn" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></svg>
+        YouTube Shield
+      </button>
+      <button id="tabTimeCapBtn" class="seg-btn" type="button" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        Time Shield
+      </button>
+    </div>
+
+    <!-- PANEL 1: Study Shield -->
+    <div id="focusPanel" class="panel">
+      <!-- Timer & Sand Clock -->
+      <section class="card timer-card">
+        <div id="sandClock" class="sand-clock" aria-hidden="true">
+          <svg viewBox="0 0 180 180" class="hourglass-svg">
+            <defs>
+              <linearGradient id="glass">
+                <stop stop-color="#93eaf8" stop-opacity=".46"/>
+                <stop offset=".18" stop-color="#d9fdff" stop-opacity=".15"/>
+                <stop offset=".5" stop-color="#0c263f" stop-opacity=".35"/>
+                <stop offset=".85" stop-color="#c7faff" stop-opacity=".14"/>
+                <stop offset="1" stop-color="#83eaf2" stop-opacity=".54"/>
+              </linearGradient>
+              <linearGradient id="silver">
+                <stop stop-color="#43677e"/><stop offset=".16" stop-color="#c9ebf2"/>
+                <stop offset=".38" stop-color="#779bb6"/><stop offset=".72" stop-color="#476682"/>
+                <stop offset=".9" stop-color="#add3df"/><stop offset="1" stop-color="#5d7b9d"/>
+              </linearGradient>
+              <linearGradient id="sand" x2="0" y2="1">
+                <stop stop-color="#d6fff8"/><stop offset=".3" stop-color="#7ff2de"/>
+                <stop offset="1" stop-color="#1fabae"/>
+              </linearGradient>
+              <radialGradient id="pool">
+                <stop stop-color="#7cfff1" stop-opacity=".52"/><stop offset="1" stop-color="#4cccdc" stop-opacity="0"/>
+              </radialGradient>
+              <path id="vessel" d="M50 32H130C130 60 119 68 96 84Q88 90 96 96C119 112 130 120 130 148H50C50 120 61 112 84 96Q92 90 84 84C61 68 50 60 50 32Z"/>
+              <clipPath id="upperOnly"><rect width="180" height="89"/></clipPath>
+              <clipPath id="inside"><use href="#vessel"/></clipPath>
+              <path id="spark" d="M0-5 1-1 4 0 1 1 0 5-1 1-4 0-1-1Z"/>
+              <g id="rim">
+                <rect x="43" y="25" width="94" height="8" rx="4" fill="url(#silver)"/>
+                <path d="M48 27h83" stroke="#e9fdff" opacity=".62"/>
+                <path d="M49 33h82" stroke="#294965" stroke-width="2"/>
+              </g>
+            </defs>
+            <ellipse cx="90" cy="155" rx="87" ry="17" fill="url(#pool)"/>
+            <g fill="none" stroke="#92e0ea" stroke-width=".65">
+              <ellipse cx="90" cy="155" rx="66" ry="8" opacity=".45"/>
+              <ellipse cx="90" cy="155" rx="82" ry="13" opacity=".17"/>
+              <ellipse cx="90" cy="90" rx="84" ry="33" transform="rotate(-32 90 90)" stroke-dasharray="2 4" opacity=".48"/>
+            </g>
+            <g fill="#c8fffc">
+              <use href="#spark" x="32" y="60"/><use href="#spark" x="149" y="110"/>
+              <use href="#spark" x="141" y="21"/><circle cx="152" cy="42" r="1.6"/>
+              <circle cx="25" cy="129" r="2"/><circle cx="72" cy="12" r="1.1"/>
+              <circle cx="165" cy="78" r=".9"/><circle cx="45" cy="98" r="1.1"/>
+            </g>
+            <use href="#vessel" fill="url(#glass)" stroke="#bce1f3" stroke-width="1.4"/>
+            <g clip-path="url(#inside)">
+              <g clip-path="url(#upperOnly)">
+                <g id="upperSand">
+                <path fill="url(#sand)" d="M44 0Q90 5 136 0V51H44Z"/>
+                <path d="M44 0Q90 5 136 0" fill="none" stroke="#dcfffc" stroke-width="2"/>
+              </g>
+              </g>
+              <path class="hg-stream" d="M90 84V149" stroke="#70e0cd" stroke-width="1.1"/>
+              <path class="hg-grains" d="M90 84V149" stroke="#e4fff9" stroke-width="2.3" stroke-linecap="round" stroke-dasharray=".4 6 1 4 .2 8"/>
+              <g id="lowerSand">
+                <path fill="url(#sand)" d="M42 20Q65 17 86 1Q90-1 94 1Q115 17 138 20V64H42Z"/>
+                <path d="M42 20Q65 17 86 1Q90-1 94 1Q115 17 138 20" fill="none" stroke="#caffee" stroke-width="1.6"/>
+              </g>
+            </g>
+            <path fill="none" stroke="#edffff" stroke-width="3" opacity=".68" stroke-linecap="round" d="M56 39q1 12 7 19m5 6 4 4M55 139q1-13 10-21m56-62 2-6m1 85-2-8"/>
+            <use href="#rim"/><use href="#rim" transform="translate(0 180) scale(1 -1)"/>
+          </svg>
+        </div>
+        <div class="timer-top">
+          <div class="timer-mode-pills">
+            <button id="modeCountdownBtn" class="pill-btn active" type="button">Countdown</button>
+            <button id="modeStopwatchBtn" class="pill-btn" type="button">Stopwatch</button>
+          </div>
+
+        </div>
+
+        <div class="timer-body">
+
+          <div class="timer-controls">
+
+            <div class="timer-face">
+              <div id="timerDisplay" class="timer-display">25:00</div>
+              <span id="timerStateLabel" class="timer-state">Ready</span>
+            </div>
+
+            <p id="finishTime" hidden></p>
+            <div id="countdownPresets" class="presets-row">
+              <button class="preset-btn" type="button" data-mins="15">15m</button>
+              <button class="preset-btn" type="button" data-mins="25">25m</button>
+              <button class="preset-btn" type="button" data-mins="45">45m</button>
+              <button class="preset-btn" type="button" data-mins="60">60m</button>
+              <label class="custom-mins"><input id="customMinsInput" class="mins-input" type="number" min="1" max="360" value="25" title="Custom minutes" aria-label="Custom minutes" /><span>min</span></label>
+            </div>
+
+            <div class="timer-actions">
+              <button id="timerStartPauseBtn" class="btn btn-primary" type="button">Start</button>
+              <button id="timerResetBtn" class="btn btn-muted" type="button">Reset</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card setting">
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-title">Study Shield</div>
+            <div class="toggle-desc">Allow saved sites plus YouTube if its shield is on.</div>
+          </div>
+          <label class="switch" title="Toggle Study Shield">
+            <input type="checkbox" aria-label="Study Shield" id="studyModeToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="list-toolbar">
+          <button class="accordion-header" type="button" data-section="sites" aria-expanded="false">
+            <span class="accordion-title">
+              <span class="arrow">▸</span>
+              <span>Allowed Websites (<span id="siteCount">0</span>)</span>
+            </span>
+          </button>
+          <button id="allowCurrentBtn" class="btn btn-ghost" type="button" title="Add current site">
+            + Allow current site
+          </button>
+        </div>
+
+        <form id="addSiteForm" class="add-form">
+          <input
+            aria-label="Allowed website" id="siteInput"
+            type="text"
+            placeholder="Enter a site, e.g. wikipedia.org"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" class="btn btn-primary">Add</button>
+        </form>
+        <p id="feedbackMsg" class="feedback" aria-live="polite"></p>
+
+        <div class="accordion-body" data-body="sites" hidden>
+          <ul id="siteList" class="site-list"></ul>
+        </div>
+      </section>
+
+      <!-- Study schedule -->
+      <section class="card setting">
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-title">Study schedule</div>
+            <div class="toggle-desc">Automatic start and end times in IST</div>
+          </div>
+          <label class="switch switch-sm">
+            <input type="checkbox" aria-label="Study schedule" id="scheduleEnabledToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="schedule-row">
+          <label class="time-field">
+            <span>From</span>
+            <input id="scheduleStartInput" type="time" value="09:00" />
+          </label>
+          <label class="time-field">
+            <span>To</span>
+            <input id="scheduleEndInput" type="time" value="12:00" />
+          </label>
+          <div class="repeat-toggle">
+            <button id="repeatEverydayBtn" class="pill-btn active" type="button">Daily</button>
+            <button id="repeatOnceBtn" class="pill-btn" type="button">Once</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- PANEL 2: YouTube Shield -->
+    <div id="ytPanel" class="panel" hidden>
+      <section class="card overview video-overview">
+        <svg class="hero-art" viewBox="0 0 120 100" aria-hidden="true">
+          <ellipse cx="60" cy="51" rx="54" ry="25" transform="rotate(-30 60 51)" class="orbit"/>
+          <circle cx="60" cy="50" r="37" class="halo"/>
+          <defs><linearGradient id="playShade" x2="0" y2="1"><stop stop-color="#ffcfcd"/><stop offset="1" stop-color="#eb8298"/></linearGradient></defs>
+          <rect x="30" y="29" width="60" height="42" rx="12" fill="url(#playShade)"/>
+          <path d="M54 39 72 50 54 61Z" fill="#281c31"/>
+          <path d="M94 15v12m-6-6h12M22 72v8m-4-4h8" stroke="#ffe8ef" stroke-width="1.6"/>
+        </svg>
+        <div class="overview-copy toggle-row">
+          <div class="toggle-info">
+            <div class="toggle-title">YouTube Shield</div>
+            <div class="toggle-desc">Choose which channels to keep in your feed.</div>
+          </div>
+          <label class="switch" title="Master YouTube Shield Toggle">
+            <input type="checkbox" aria-label="YouTube Shield" id="ytFocusToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="divider"></div>
+        <div id="ytSubToggles" class="sub-toggles">
+          <div class="toggle-row compact">
+            <div class="toggle-info">
+              <div class="toggle-title">Block YouTube Shorts</div>
+              <div class="toggle-desc">Hide Shorts and send Shorts links to YouTube Home.</div>
+            </div>
+            <label class="switch switch-sm">
+              <input type="checkbox" aria-label="Block Shorts" id="shortsToggle" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="divider"></div>
+          <div class="toggle-row compact">
+            <div class="toggle-info">
+              <div class="toggle-title">Don’t show videos from blocked channels</div>
+              <div class="toggle-desc">Turn off to play all channels without rating videos.</div>
+            </div>
+            <label class="switch switch-sm">
+              <input type="checkbox" aria-label="Hide videos from blocked channels" id="hideBlockedToggle" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="card lists-card">
+        <h2>Channel lists</h2>
+        <p class="toggle-desc">Choose Productive to allow a channel or Distracting to block it.</p>
+        <div class="lists-row two-lists">
+          <button class="accordion-header" type="button" data-section="allowedChannels" aria-expanded="false">
+            <span class="accordion-title">
+              <span class="arrow">▸</span>
+              <span>Allowed (<span id="allowedChCount">0</span>)</span>
+            </span>
+          </button>
+
+          <button class="accordion-header" type="button" data-section="blockedChannels" aria-expanded="false">
+            <span class="accordion-title">
+              <span class="arrow">▸</span>
+              <span>Blocked (<span id="blockedChCount">0</span>)</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="list-panels">
+          <div class="accordion-body" data-body="allowedChannels" hidden>
+            <div class="panel-heading">Allowed Channels</div>
+            <ul id="allowedChList" class="site-list"></ul>
+          </div>
+
+          <div class="accordion-body" data-body="blockedChannels" hidden>
+            <div class="panel-heading">Blocked Channels</div>
+            <ul id="blockedChList" class="site-list"></ul>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- PANEL 3: Time Shield -->
+    <div id="timeCapPanel" class="panel" hidden>
+      <section class="card overview time-overview">
+        <svg class="hero-art" viewBox="0 0 120 100" aria-hidden="true">
+          <ellipse cx="60" cy="51" rx="56" ry="25" transform="rotate(-30 60 51)" class="orbit"/>
+          <circle cx="60" cy="50" r="38" class="halo"/>
+          <circle cx="60" cy="50" r="31" fill="#12243d" stroke="#7ebcf5" stroke-width="3"/>
+          <circle cx="60" cy="50" r="25" fill="none" stroke="#b9def9" stroke-width="3" pathLength="60" stroke-dasharray=".7 4.3"/>
+          <path d="M60 33v17l12 7" fill="none" stroke="#c6e6ff" stroke-linecap="round" stroke-width="3"/>
+          <path class="second-hand" d="M60 50V29" stroke="#7cead8" stroke-width="1.6"/>
+          <circle cx="60" cy="50" r="3" fill="#8de6d5"/>
+        </svg>
+        <div class="toggle-info cap-heading">
+          <div class="toggle-title">Time Shield <small id="timerVersion"></small></div>
+          <div id="timerAccess" class="toggle-desc" role="status" hidden>To show countdowns on every saved website, open Study Shield’s extension details and set Site access to On all sites.</div>
+          <div class="toggle-desc">Only focused tabs count. Limits reset on IST time.</div>
+        </div>
+
+      </section>
+      <section class="card limits-card">
+        <form id="addCapForm" class="cap-form-wrap">
+          <div class="cap-form">
+            <label>Website<input
+              id="capDomainInput"
+              type="text"
+              placeholder="instagram.com"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            </label>
+            <label>Minutes<input
+              id="capMinutesInput"
+              type="number"
+              min="1"
+              max="1440"
+              value="10"
+              title="Minutes allowed"
+            />
+            </label>
+            <label>Resets<select id="capPeriodSelect" title="Reset period">
+              <option value="1">Every 1 hour</option>
+              <option value="2">Every 2 hours</option>
+              <option value="4">Every 4 hours</option>
+              <option value="6">Every 6 hours</option>
+              <option value="12">Every 12 hours</option>
+              <option value="24">Daily at midnight</option>
+            </select></label>
+          </div>
+
+          <div class="days-row">
+            <span class="days-label">Active days</span>
+            <div class="day-pills" role="group" aria-label="Which days to turn on">
+              <button type="button" class="day-pill active" data-day="Mon" title="Monday">M</button>
+              <button type="button" class="day-pill active" data-day="Tue" title="Tuesday">T</button>
+              <button type="button" class="day-pill active" data-day="Wed" title="Wednesday">W</button>
+              <button type="button" class="day-pill active" data-day="Thu" title="Thursday">T</button>
+              <button type="button" class="day-pill active" data-day="Fri" title="Friday">F</button>
+              <button type="button" class="day-pill active" data-day="Sat" title="Saturday">S</button>
+              <button type="button" class="day-pill active" data-day="Sun" title="Sunday">S</button>
+            </div>
+            <button id="capEverydayBtn" type="button" class="pill-btn active">Daily</button>
+          </div>
+
+          <div class="cap-submit-row">
+            <button id="capSubmitBtn" type="submit" class="btn btn-primary">Add limit</button>
+            <button id="capCancelEditBtn" type="button" class="btn btn-muted" hidden>Cancel</button>
+          </div>
+        </form>
+        <p id="capFeedbackMsg" class="feedback" aria-live="polite"></p>
+
+        <div class="divider"></div>
+
+        <div class="list-toolbar">
+          <span class="list-label">Shielded Websites (<span id="capCount">0</span>)</span>
+        </div>
+        <ul id="capList" class="site-list cap-list"></ul>
+      </section>
+    </div>
+
+    <footer class="footer">
+      <p class="exempt-note">
+        Local files, PDFs and browser pages stay accessible.
+      </p>
+    </footer>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

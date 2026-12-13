@@ -1,0 +1,522 @@
+import {
+  DEFAULT_SETTINGS,
+  findMatchingTimeCap,
+  getMsUntilReset,
+  getNextIstTimeOccurrenceMs,
+  getSettings,
+  isExemptUrl,
+  isScheduleActiveAt,
+  isTimeShieldActiveToday,
+  isUrlAllowed,
+  normalizeTimeDomain,
+  normalizePeriodHours,
+  normalizeTimeCapList,
+  saveSettings
+} from './shared.js';
+
+const BLOCKED_PAGE = chrome.runtime.getURL('blocked.html');
+const ALARM_SCHEDULE_TICK = 'studyShieldScheduleTick';
+const ALARM_SCHEDULE_START = 'studyShieldScheduleStart';
+const ALARM_SCHEDULE_END = 'studyShieldScheduleEnd';
+const ALARM_COUNTDOWN_END = 'studyShieldCountdownEnd';
+const ALARM_TIME_SHIELD_LIMIT = 'studyShieldTimeShieldLimit';
+const ALARM_TIME_SHIELD_RESET = 'studyShieldTimeShieldReset';
+const ALARM_IST_MIDNIGHT = 'studyShieldIstMidnight';
+
+let isReconciling = false;
+let reconcilePending = false;
+
+
+async function createPersistentAlarm(name, info) {
+  try {
+    await chrome.alarms.create(name, { ...info, persistAcrossSessions: true });
+  } catch {
+    await chrome.alarms.create(name, info);
+  }
+}
+
+// Top-level alarm listener so interval resets and IST midnight rollovers always wake the worker
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (
+    alarm.name === ALARM_SCHEDULE_TICK ||
+    alarm.name === ALARM_SCHEDULE_START ||
+    alarm.name === ALARM_SCHEDULE_END ||
+    alarm.name === ALARM_COUNTDOWN_END ||
+    alarm.name === ALARM_IST_MIDNIGHT
+  ) {
+    await syncScheduleAndTimerAlarms();
+  }
+  if (
+    alarm.name === ALARM_SCHEDULE_TICK ||
+    alarm.name === ALARM_TIME_SHIELD_LIMIT ||
+    alarm.name === ALARM_TIME_SHIELD_RESET ||
+    alarm.name === ALARM_IST_MIDNIGHT
+  ) {
+    await flushAndRefreshActiveTracker();
+    await reconcileBlockedTimeShieldTabs();
+  }
+});
+
+async function updateBadge(studyModeEnabled) {
+  await chrome.action.setBadgeText({ text: studyModeEnabled ? 'ON' : '' });
+  if (studyModeEnabled) {
+    await chrome.action.setBadgeBackgroundColor({ color: '#10B981' });
+  }
+}
+
+function buildTimeShieldBlockedUrl(url, cap, now = new Date()) {
+  const periodHours = normalizePeriodHours(cap);
+  const resetMins = Math.max(1, Math.ceil(getMsUntilReset(periodHours, now) / 60000));
+  return `${BLOCKED_PAGE}?url=${encodeURIComponent(url)}&reason=timecap&domain=${encodeURIComponent(cap.domain)}&periodHours=${periodHours}&resetMins=${resetMins}`;
+}
+
+async function checkAndRedirectTab(tabId, url) {
+  if (typeof tabId !== 'number' || tabId < 0 || !url) return false;
+  if (url.startsWith(BLOCKED_PAGE)) return false;
+  if (isExemptUrl(url)) return false;
+
+  const settings = await getSettings();
+  const now = new Date();
+  const { normalized: timeCaps } = normalizeTimeCapList(settings.timeCaps, now);
+
+  // 1. Time Shield check (only if today IST is selected for that website)
+  const cap = findMatchingTimeCap(url, timeCaps);
+  if (cap && isTimeShieldActiveToday(cap, now)) {
+    const limitMs = (Number(cap.limitMinutes) || 1) * 60000;
+    if ((cap.usedMs || 0) >= limitMs) {
+      const target = buildTimeShieldBlockedUrl(url, cap, now);
+      try {
+        await chrome.tabs.update(tabId, { url: target });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  // 2. Study Shield allowlist check (YouTube allowed while YouTube Shield is ON)
+  if (!settings.studyModeEnabled) return false;
+
+  if (!isUrlAllowed(url, settings.allowedSites, settings.ytShieldEnabled)) {
+    const target = `${BLOCKED_PAGE}?url=${encodeURIComponent(url)}`;
+    try {
+      await chrome.tabs.update(tabId, { url: target });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+// Static content scripts run on navigation. Recover tabs that predate
+// installation, a reload of the unpacked extension, or a site access grant.
+async function injectOpenTimers() {
+  const { timeCaps } = await getSettings();
+  if (!timeCaps.length) return;
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(tabs.map(async (tab) => {
+    if (!tab.id || tab.discarded || !/^https?:\/\//i.test(tab.url) ||
+        !findMatchingTimeCap(tab.url, timeCaps)) return;
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ['time-shield.js']
+      });
+    } catch (error) {
+      console.warn('Time Shield could not access tab', tab.id, error.message);
+    }
+  }));
+}
+
+chrome.permissions.onAdded.addListener(injectOpenTimers);
+
+async function enforceOnAllTabs() {
+  const tabs = await chrome.tabs.query({});
+  for (const tab of tabs) {
+    const url = tab.url || tab.pendingUrl;
+    if (tab.id && url) {
+      await checkAndRedirectTab(tab.id, url);
+    }
+  }
+}
+
+/**
+ * If an open tab is sitting on blocked.html?reason=timecap and its cap was edited,
+ * turned off for today (IST), or deleted, restore it back to its original URL.
+ */
+async function reconcileBlockedTimeShieldTabs() {
+  const settings = await getSettings();
+  const now = new Date();
+  const { normalized: caps } = normalizeTimeCapList(settings.timeCaps, now);
+  const tabs = await chrome.tabs.query({});
+
+  for (const tab of tabs) {
+    const url = tab.url || '';
+    if (!tab.id || !url.startsWith(BLOCKED_PAGE)) continue;
+
+    let origUrl = '';
+    let reason = '';
+    try {
+      const parsed = new URL(url);
+      reason = parsed.searchParams.get('reason') || '';
+      origUrl = parsed.searchParams.get('url') || '';
+    } catch {
+      continue;
+    }
+
+    if (reason !== 'timecap' || !origUrl || isExemptUrl(origUrl)) continue;
+
+    const cap = findMatchingTimeCap(origUrl, caps);
+    const activeToday = cap && isTimeShieldActiveToday(cap, now);
+    const limitMs = cap ? (Number(cap.limitMinutes) || 1) * 60000 : 0;
+    const stillCapped = Boolean(activeToday && (cap.usedMs || 0) >= limitMs);
+
+    if (!stillCapped) {
+      try {
+        await chrome.tabs.update(tab.id, { url: origUrl });
+      } catch {
+        // Ignore closed tabs
+      }
+    }
+  }
+}
+
+async function focusedTab() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tab) return null;
+    const win = await chrome.windows.get(tab.windowId);
+    return win.focused === true ? tab : null;
+  } catch {
+    return null;
+  }
+}
+
+async function enforceCappedDomainTabs(cap, now = new Date()) {
+  if (!isTimeShieldActiveToday(cap, now)) return;
+  const tabs = await chrome.tabs.query({});
+  const targetDomain = normalizeTimeDomain(cap.domain);
+  for (const tab of tabs) {
+    const url = tab.url || tab.pendingUrl;
+    if (!tab.id || !url || url.startsWith(BLOCKED_PAGE) || isExemptUrl(url)) continue;
+    const match = findMatchingTimeCap(url, [cap]);
+    if (match && normalizeTimeDomain(match.domain) === targetDomain) {
+      const redirectUrl = buildTimeShieldBlockedUrl(url, cap, now);
+      try {
+        await chrome.tabs.update(tab.id, { url: redirectUrl });
+      } catch {
+        // Ignore closed tabs
+      }
+    }
+  }
+}
+
+// Serialize focus transitions so a blur during a storage write is never dropped.
+let pendingFlush = Promise.resolve();
+let blurredTabId = null;
+function flushAndRefreshActiveTracker(event = {}) {
+  const task = pendingFlush.then(() => refreshTracker(event));
+  pendingFlush = task.catch(() => {});
+  return task;
+}
+
+async function refreshTracker({ tabId, focused, tick, reset } = {}) {
+  const now = new Date();
+  const nowMs = now.getTime();
+  const settings = await getSettings();
+  const { normalized: caps, changed: windowResetChanged } = normalizeTimeCapList(settings.timeCaps, now);
+  let capsUpdated = windowResetChanged;
+
+  const tab = caps.length ? await focusedTab() : null;
+  if (tabId != null && tabId === tab?.id) {
+    blurredTabId = focused ? null : tabId;
+  }
+  const matched = tab && tab.id !== blurredTabId
+    ? findMatchingTimeCap(tab.url || tab.pendingUrl || '', caps)
+    : null;
+  let nextTracker = null;
+  let nextLimitAlarmWhen = null;
+  const previous = settings.activeTracker;
+  if (matched && isTimeShieldActiveToday(matched, now)) {
+    const limitMs = (Number(matched.limitMinutes) || 1) * 60000;
+    const continuing = !reset && previous?.tabId === tab.id &&
+      previous.windowKey === matched.windowKey &&
+      normalizeTimeDomain(previous.domain) === normalizeTimeDomain(matched.domain);
+    if (continuing && previous.lastTickAt < nowMs) {
+      matched.usedMs = Math.min(limitMs, (matched.usedMs || 0) + (nowMs - previous.lastTickAt));
+      capsUpdated = true;
+    }
+    const remainingMs = limitMs - (matched.usedMs || 0);
+    if (remainingMs > 0) {
+      nextTracker = { domain: matched.domain, tabId: tab.id, windowKey: matched.windowKey, lastTickAt: nowMs };
+      nextLimitAlarmWhen = nowMs + remainingMs + 150;
+    }
+  }
+
+  const trackerChanged =
+    JSON.stringify(settings.activeTracker || null) !== JSON.stringify(nextTracker);
+
+  if (capsUpdated || trackerChanged) {
+    const patch = { activeTracker: nextTracker };
+    if (capsUpdated) patch.timeCaps = caps;
+    await chrome.storage.local.set(patch);
+  }
+
+  // A regular foreground tick leaves the absolute alarm deadlines unchanged.
+  if (tick && nextTracker && previous?.tabId === nextTracker.tabId &&
+      previous.windowKey === nextTracker.windowKey && previous.domain === nextTracker.domain &&
+      !windowResetChanged) return;
+
+  if (nextLimitAlarmWhen) {
+    await createPersistentAlarm(ALARM_TIME_SHIELD_LIMIT, { when: nextLimitAlarmWhen });
+  } else {
+    await chrome.alarms.clear(ALARM_TIME_SHIELD_LIMIT);
+  }
+
+  // Schedule earliest IST interval reset and IST midnight day rollover
+  const istMidnightMs = nowMs + getMsUntilReset(24, now) + 250;
+  await createPersistentAlarm(ALARM_IST_MIDNIGHT, { when: istMidnightMs });
+
+  if (caps.length > 0) {
+    let minResetMs = Infinity;
+    for (const cap of caps) {
+      const ms = getMsUntilReset(normalizePeriodHours(cap), now);
+      if (ms < minResetMs) minResetMs = ms;
+    }
+    if (Number.isFinite(minResetMs)) {
+      await createPersistentAlarm(ALARM_TIME_SHIELD_RESET, { when: nowMs + minResetMs + 250 });
+    }
+  } else {
+    await chrome.alarms.clear(ALARM_TIME_SHIELD_RESET);
+  }
+
+  for (const cap of caps) {
+    if (!isTimeShieldActiveToday(cap, now)) continue;
+    const limitMs = (Number(cap.limitMinutes) || 1) * 60000;
+    if ((cap.usedMs || 0) >= limitMs) {
+      await enforceCappedDomainTabs(cap, now);
+    }
+  }
+}
+
+async function syncScheduleAndTimerAlarms() {
+  if (isReconciling) {
+    // A countdown can expire while a schedule update is still in flight.
+    reconcilePending = true;
+    return;
+  }
+  isReconciling = true;
+
+  try {
+    const now = new Date();
+    const nowMs = now.getTime();
+    let settings = await getSettings();
+    let studyModeChangedTo = null;
+    const patch = {};
+
+    const sched = { ...settings.schedule };
+    let schedChanged = false;
+
+    if (sched.enabled) {
+      const activeNow = isScheduleActiveAt(sched, now);
+
+      if (activeNow && !sched.wasActive) {
+        sched.wasActive = true;
+        schedChanged = true;
+        if (!settings.studyModeEnabled) {
+          studyModeChangedTo = true;
+        }
+      } else if (!activeNow && sched.wasActive) {
+        sched.wasActive = false;
+        schedChanged = true;
+        if (sched.repeat === 'once') {
+          sched.enabled = false;
+        }
+        if (settings.studyModeEnabled) {
+          studyModeChangedTo = false;
+        }
+      }
+
+      if (sched.enabled) {
+        const nextStartMs = getNextIstTimeOccurrenceMs(sched.startTime, now);
+        const nextEndMs = getNextIstTimeOccurrenceMs(sched.endTime, now);
+        if (nextStartMs) {
+          await createPersistentAlarm(ALARM_SCHEDULE_START, { when: nextStartMs + 250 });
+        }
+        if (nextEndMs) {
+          await createPersistentAlarm(ALARM_SCHEDULE_END, { when: nextEndMs + 250 });
+        }
+      } else {
+        await chrome.alarms.clear(ALARM_SCHEDULE_START);
+        await chrome.alarms.clear(ALARM_SCHEDULE_END);
+      }
+    } else {
+      if (sched.wasActive) {
+        sched.wasActive = false;
+        schedChanged = true;
+      }
+      await chrome.alarms.clear(ALARM_SCHEDULE_START);
+      await chrome.alarms.clear(ALARM_SCHEDULE_END);
+    }
+
+    if (schedChanged) {
+      patch.schedule = sched;
+    }
+
+    const timer = { ...settings.timer };
+    if (timer.mode === 'countdown' && timer.running && timer.endAt) {
+      if (nowMs >= timer.endAt) {
+        timer.running = false;
+        timer.startedAt = null;
+        timer.endAt = null;
+        timer.elapsedBeforePauseMs = 0;
+        patch.timer = timer;
+        await chrome.alarms.clear(ALARM_COUNTDOWN_END);
+
+        // During daily study hours, the schedule controls when the shield ends.
+        if (sched.repeat !== 'everyday' || !isScheduleActiveAt(sched, now)) {
+          studyModeChangedTo = false;
+        }
+      } else {
+        await createPersistentAlarm(ALARM_COUNTDOWN_END, { when: timer.endAt });
+      }
+    } else {
+      await chrome.alarms.clear(ALARM_COUNTDOWN_END);
+    }
+
+    if (studyModeChangedTo !== null) {
+      patch.studyModeEnabled = studyModeChangedTo;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      settings = await saveSettings(patch);
+    }
+
+    await updateBadge(settings.studyModeEnabled);
+    if (settings.studyModeEnabled && studyModeChangedTo === true) {
+      await enforceOnAllTabs();
+    }
+  } finally {
+    isReconciling = false;
+    if (reconcilePending) {
+      reconcilePending = false;
+      await syncScheduleAndTimerAlarms();
+    }
+  }
+}
+
+chrome.runtime.onInstalled.addListener(async () => {
+  const existing = await chrome.storage.local.get(null);
+  const { normalized: normalizedCaps } = normalizeTimeCapList(
+    Array.isArray(existing.timeCaps) ? existing.timeCaps : DEFAULT_SETTINGS.timeCaps,
+    new Date()
+  );
+
+  const initial = {
+    studyModeEnabled: existing.studyModeEnabled ?? DEFAULT_SETTINGS.studyModeEnabled,
+    allowedSites: Array.isArray(existing.allowedSites) ? existing.allowedSites : DEFAULT_SETTINGS.allowedSites,
+    ytShieldEnabled: existing.ytShieldEnabled ?? DEFAULT_SETTINGS.ytShieldEnabled,
+    blockYouTubeShorts: existing.blockYouTubeShorts ?? DEFAULT_SETTINGS.blockYouTubeShorts,
+    allowedChannels: Array.isArray(existing.allowedChannels) ? existing.allowedChannels : DEFAULT_SETTINGS.allowedChannels,
+    blockedChannels: Array.isArray(existing.blockedChannels) ? existing.blockedChannels : DEFAULT_SETTINGS.blockedChannels,
+    timeCaps: normalizedCaps,
+    activeTracker: null,
+    timer: { ...DEFAULT_SETTINGS.timer, ...(existing.timer || {}) },
+    schedule: { ...DEFAULT_SETTINGS.schedule, ...(existing.schedule || {}) }
+  };
+  await chrome.storage.local.set(initial);
+  await injectOpenTimers();
+  await createPersistentAlarm(ALARM_SCHEDULE_TICK, { periodInMinutes: 1 });
+  await syncScheduleAndTimerAlarms();
+  await flushAndRefreshActiveTracker();
+});
+
+chrome.runtime.onStartup.addListener(async () => {
+  await createPersistentAlarm(ALARM_SCHEDULE_TICK, { periodInMinutes: 1 });
+  await syncScheduleAndTimerAlarms();
+  await flushAndRefreshActiveTracker({ reset: true });
+});
+
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local') return;
+
+  const settings = await getSettings();
+  if (changes.studyModeEnabled) {
+    await updateBadge(settings.studyModeEnabled);
+    if (settings.studyModeEnabled) {
+      await enforceOnAllTabs();
+    }
+  } else if ((changes.allowedSites || changes.ytShieldEnabled) && settings.studyModeEnabled) {
+    await enforceOnAllTabs();
+  }
+
+  if (changes.schedule || changes.timer) {
+    await syncScheduleAndTimerAlarms();
+  }
+
+  // Ignore usage-only writes, including events delivered after the flush completes.
+  const rules = (caps = []) => JSON.stringify(caps.map(({ domain, periodHours, period, limitMinutes, activeDays }) =>
+    [domain, periodHours, period, limitMinutes, activeDays]));
+  if (changes.timeCaps && rules(changes.timeCaps.oldValue) !== rules(changes.timeCaps.newValue)) {
+    await injectOpenTimers();
+    await enforceOnAllTabs();
+    await reconcileBlockedTimeShieldTabs();
+    await flushAndRefreshActiveTracker();
+  }
+});
+
+chrome.webNavigation.onBeforeNavigate.addListener((details) => {
+  if (details.frameId !== 0) return;
+  checkAndRedirectTab(details.tabId, details.url);
+});
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  const url = changeInfo.url || (changeInfo.status === 'loading' ? tab.url : '');
+  if (url) {
+    await checkAndRedirectTab(tabId, url);
+  }
+  if (tab.active && (changeInfo.url || changeInfo.status === 'complete')) {
+    await flushAndRefreshActiveTracker();
+  }
+});
+
+chrome.tabs.onActivated.addListener(async () => {
+  await flushAndRefreshActiveTracker({ reset: true });
+});
+
+if (chrome.windows && chrome.windows.onFocusChanged) {
+  chrome.windows.onFocusChanged.addListener(async () => {
+    await flushAndRefreshActiveTracker({ reset: true });
+  });
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === 'FLUSH_TIME_CAPS') {
+    flushAndRefreshActiveTracker()
+      .then(() => getSettings())
+      .then((settings) => sendResponse({ ok: true, settings }))
+      .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+    return true;
+  }
+
+  if (message?.type === 'REFRESH_TIME_SHIELD_TABS') {
+    (async () => {
+      await enforceOnAllTabs();
+      await reconcileBlockedTimeShieldTabs();
+      await flushAndRefreshActiveTracker();
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
+  if (message?.type === 'TIME_SHIELD_ACTIVITY' && sender.tab) {
+    flushAndRefreshActiveTracker({
+      tabId: sender.tab.id,
+      focused: message.focused,
+      tick: message.tick
+    }).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
+});
