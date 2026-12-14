@@ -6,6 +6,9 @@ A lightweight focus extension for **Microsoft Edge** and **Google Chrome**.
 - **Study Shield**:
   - **Allowed Websites**: Blocks websites outside your Allowed Websites list by redirecting them to `blocked.html`. Automatically allows `youtube.com` and `youtu.be` while **YouTube Shield** is ON.
   - **Study Timer & Sand Clock**: Countdown and Stopwatch modes with an animated hourglass.
+  - **Focus Lock**. In Countdown, select 1–360 whole minutes and choose **Start Focus Lock**. Review the duration and confirm. If the normal countdown is running, pause it first. A lock uses the full selected duration and preserves paused progress. You cannot pause, reset or switch off the lock from the popup. Closing Edge does not stop the clock.
+    - The lock keeps the starting website list and YouTube website exception until the deadline. Changes to these rules take effect afterward. Time Shield limits and YouTube channel controls remain independent.
+    - Regular schedules continue in the background. When the lock ends, the normal Study Shield state applies. Revisit a blocked address to try it again. Browser extension controls remain available.
   - **Time Schedule (IST)**: **From – To** (**Everyday** or **Once**) evaluated on Indian Standard Time (`Asia/Kolkata`) via `chrome.alarms` even when the popup is closed.
 - **YouTube Shield** (independent of Study Shield):
   - **Block YouTube Shorts**: Hides Shorts shelves/buttons and redirects `/shorts/*` URLs.

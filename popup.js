@@ -1,5 +1,6 @@
 import {
   DEFAULT_TIMER,
+  activeFocusLock,
   DAYS_OF_WEEK,
   formatActiveDaysLabel,
   formatIstDate,
@@ -179,6 +180,13 @@ function formatRemainingShort(remainingMs) {
 }
 
 const finishTime = document.getElementById('finishTime');
+const startFocusLock = document.getElementById('startFocusLock');
+const lockDialog = document.getElementById('lockDialog');
+const lockError = document.getElementById('lockError');
+const confirmLock = document.getElementById('confirmLock');
+const studyRuleHint = document.getElementById('studyRuleHint');
+const ordinaryHint = studyRuleHint.textContent;
+let pendingMinutes;
 const finishClock = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true
 });
@@ -205,9 +213,19 @@ function selectedTimer() {
 
 function updateTimerView() {
   if (!currentState) return;
-  const timer = selectedTimer();
   const now = Date.now();
+  const lock = activeFocusLock(currentState, now);
+  const timer = lock ? { ...lock, mode: 'countdown', running: true } : selectedTimer();
   const isCountdown = timer.mode === 'countdown';
+  const shieldOn = Boolean(lock || currentState.studyModeEnabled);
+  studyModeToggle.checked = shieldOn;
+  studyModeToggle.disabled = timerStartPauseBtn.disabled = timerResetBtn.disabled =
+    modeStopwatchBtn.disabled = customMinsInput.disabled = Boolean(lock);
+  studyRuleHint.textContent = lock ? 'Website edits apply after Focus Lock ends.' : ordinaryHint;
+  statusBadge.textContent = lock ? 'Locked' : shieldOn ? 'Study on' : 'Study off';
+  statusBadge.className = shieldOn ? 'badge badge-on' : 'badge badge-off';
+  startFocusLock.hidden = !isCountdown || timer.running;
+  if (lock && lockDialog.open) lockDialog.close();
 
   modeCountdownBtn.classList.toggle('active', isCountdown);
   modeStopwatchBtn.classList.toggle('active', !isCountdown);
@@ -233,7 +251,7 @@ function updateTimerView() {
     }
   }
 
-  timerDisplay.textContent = formatDurationMs(displayMs);
+  timerDisplay.textContent = formatDurationMs(lock ? Math.ceil(displayMs / 1000) * 1000 : displayMs);
   timerDisplay.classList.toggle('long', timerDisplay.textContent.length > 5);
   timerStartPauseBtn.textContent = timer.running ? 'Pause' : timer.elapsedBeforePauseMs ? 'Resume' : 'Start';
 
@@ -241,7 +259,7 @@ function updateTimerView() {
   presetButtons.forEach(btn => btn.setAttribute('aria-pressed', String(Number(btn.dataset.mins) === timer.durationMinutes)));
 
   if (timer.running) {
-    timerStateLabel.textContent = isCountdown ? 'Focusing' : 'Counting Up';
+    timerStateLabel.textContent = lock ? 'Focus Lock' : isCountdown ? 'Focusing' : 'Counting Up';
     timerStateLabel.className = 'timer-state running';
   } else if (currentState.studyModeEnabled && !timer.elapsedBeforePauseMs) {
     timerStateLabel.textContent = 'Shield on';
@@ -461,7 +479,6 @@ function renderTimeShields() {
 function render(settings) {
   currentState = settings;
 
-  studyModeToggle.checked = settings.studyModeEnabled;
   ytFocusToggle.checked = settings.ytShieldEnabled;
   shortsToggle.checked = settings.blockYouTubeShorts;
   hideBlockedToggle.checked = settings.hideBlockedVideos;
@@ -469,13 +486,11 @@ function render(settings) {
 
   shortsToggle.closest('.toggle-row').classList.toggle('disabled', !settings.ytShieldEnabled);
 
-  statusBadge.textContent = settings.studyModeEnabled ? 'Study on' : 'Study off';
-  statusBadge.className = `badge ${settings.studyModeEnabled ? 'badge-on' : 'badge-off'}`;
 
   ytBadge.textContent = settings.ytShieldEnabled ? 'YouTube on' : 'YouTube off';
   ytBadge.className = `badge ${settings.ytShieldEnabled ? 'badge-yt-on' : 'badge-off'}`;
 
-  customMinsInput.value = String(settings.timer.durationMinutes || 25);
+  if (document.activeElement !== customMinsInput) customMinsInput.value = String(settings.timer.durationMinutes || 25);
 
   scheduleEnabledToggle.checked = Boolean(settings.schedule.enabled);
   scheduleStartInput.value = settings.schedule.startTime || '09:00';
@@ -713,6 +728,7 @@ capCancelEditBtn.addEventListener('click', () => {
 });
 
 studyModeToggle.addEventListener('change', async () => {
+  if (activeFocusLock(currentState)) return updateTimerView();
   const updated = await saveSettings({ studyModeEnabled: studyModeToggle.checked });
   render(updated);
 });
@@ -753,7 +769,33 @@ addCapForm.addEventListener('submit', async (e) => {
 });
 
 // Timer events
+startFocusLock.addEventListener('click', () => {
+  if (activeFocusLock(currentState) || currentState.timer.running) return;
+  if (!customMinsInput.reportValidity()) return;
+  pendingMinutes = Number(customMinsInput.value) || currentState.timer.durationMinutes;
+  document.getElementById('lockDuration').textContent =
+    pendingMinutes + (pendingMinutes === 1 ? ' minute' : ' minutes');
+  lockError.textContent = '';
+  lockDialog.showModal();
+});
+
+confirmLock.addEventListener('click', async () => {
+  if (!lockDialog.open || confirmLock.disabled) return;
+  confirmLock.disabled = true;
+  try {
+    const result = await chrome.runtime.sendMessage({ type: 'START_FOCUS_LOCK', minutes: pendingMinutes });
+    if (!result?.ok) throw new Error(result?.error || 'Could not start Focus Lock.');
+    lockDialog.close();
+    render(await getSettings());
+  } catch (error) {
+    lockError.textContent = error.message;
+  } finally {
+    confirmLock.disabled = false;
+  }
+});
+
 async function selectTimerMode(timerMode) {
+  if (activeFocusLock(currentState)) return;
   if (currentState.timerMode !== timerMode) render(await saveSettings({ timerMode }));
 }
 
@@ -762,6 +804,7 @@ modeStopwatchBtn.addEventListener('click', () => selectTimerMode('stopwatch'));
 
 presetButtons.forEach((btn) => {
   btn.addEventListener('click', async () => {
+    if (activeFocusLock(currentState)) return;
     const mins = Math.max(1, Number(btn.dataset.mins) || 25);
     const updated = await saveSettings({
       timer: {
@@ -774,6 +817,7 @@ presetButtons.forEach((btn) => {
 });
 
 customMinsInput.addEventListener('change', async () => {
+  if (activeFocusLock(currentState)) return;
   const mins = Math.min(360, Math.max(1, Number(customMinsInput.value) || 25));
   const updated = await saveSettings({
     timer: {
@@ -785,6 +829,7 @@ customMinsInput.addEventListener('change', async () => {
 });
 
 timerStartPauseBtn.addEventListener('click', async () => {
+  if (activeFocusLock(currentState)) return;
   const timer = selectedTimer();
   const now = Date.now();
 
@@ -828,6 +873,7 @@ timerStartPauseBtn.addEventListener('click', async () => {
 });
 
 timerResetBtn.addEventListener('click', async () => {
+  if (activeFocusLock(currentState)) return;
   const updated = await saveSettings({
     [currentState.timerMode === 'stopwatch' ? 'stopwatch' : 'timer']: {
       running: false,

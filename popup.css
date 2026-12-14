@@ -115,6 +115,28 @@ input:focus, select:focus { border-color: var(--positive) }
 .timer-state.running { color: var(--accent) }
 .sand-clock { position: absolute; right: -1px; top: 50%; transform: translateY(-50%); width: 173px; pointer-events: none }
 .hourglass-svg { display: block; width: 100% }
+.timer-card:has(#startFocusLock:not([hidden])) .sand-clock {
+  width: 144px; top: 39%; right: 10px;
+}
+#startFocusLock {
+  position: absolute; bottom: 12px; right: 12px; width: 140px; min-height: 31px;
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px;
+  background: #13293d; color: var(--accent); border-color: #467478;
+}
+#startFocusLock:hover { background: #204254 }
+#startFocusLock svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7 }
+#lockDialog {
+  margin: auto; width: 360px; padding: 22px; border-radius: 18px;
+  background: var(--surface); color: var(--text); border: 1px solid #45617a;
+}
+#lockDialog::backdrop { background: #050d1cd9 }
+#lockDialog h2 { font-size: 18px }
+#lockDuration { color: var(--accent) }
+#lockDialog p { margin-top: 12px; color: var(--muted); line-height: 1.55 }
+#lockDialog #lockError { color: var(--danger) }
+#lockDialog form { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px }
+.switch input:disabled { cursor: not-allowed }
+.switch input:disabled + .slider { opacity: .7 }
 #upperSand, #lowerSand { transition: transform .46s linear }
 .hg-stream, .hg-grains { visibility: hidden }
 .flowing .hg-stream, .flowing .hg-grains { visibility: visible }

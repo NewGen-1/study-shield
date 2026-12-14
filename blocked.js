@@ -1,4 +1,4 @@
-import { getMsUntilReset, getSettings, normalizePeriodHours } from './shared.js';
+import { activeFocusLock, getMsUntilReset, getSettings, normalizePeriodHours } from './shared.js';
 
 const statusPill = document.getElementById('statusPill');
 const pageTitle = document.getElementById('pageTitle');
@@ -57,7 +57,8 @@ openFileBtn.addEventListener('click', () => {
 });
 
 async function renderAllowedSites() {
-  const { allowedSites } = await getSettings();
+  const settings = await getSettings();
+  const { allowedSites } = activeFocusLock(settings) || settings;
   allowedChips.innerHTML = '';
 
   if (!allowedSites || allowedSites.length === 0) {
@@ -79,3 +80,6 @@ async function renderAllowedSites() {
 }
 
 renderAllowedSites();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes.focusLock || changes.allowedSites)) renderAllowedSites();
+});

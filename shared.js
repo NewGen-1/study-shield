@@ -20,6 +20,7 @@ export const DEFAULT_TIMER = {
 };
 
 export const DEFAULT_SETTINGS = {
+  focusLock: null,
   studyModeEnabled: false,
   allowedSites: [
     'wikipedia.org',
@@ -318,6 +319,11 @@ export function isExemptUrl(url) {
     return true;
   }
 
+  // Edge reports its built-in New Tab document as an HTTPS navigation
+  // while the tab itself still shows edge://newtab/. Keep other MSN pages subject to rules.
+  if (parsed.origin === 'https://ntp.msn.com' && /^\/edge\/ntp\/?$/.test(parsed.pathname)) {
+    return true;
+  }
   return parsed.protocol !== 'http:' && parsed.protocol !== 'https:';
 }
 
@@ -485,9 +491,16 @@ export function getNextIstTimeOccurrenceMs(hhmm, now = new Date()) {
   );
 }
 
+// Use the deadline on every navigation, even if Edge delivers an alarm late.
+export function activeFocusLock(settings, now = Date.now()) {
+  const lock = settings?.focusLock;
+  return lock && lock.endAt > now ? lock : null;
+}
+
 export async function getSettings() {
   const data = await chrome.storage.local.get(DEFAULT_SETTINGS);
   return {
+    focusLock: data.focusLock ?? null,
     studyModeEnabled: Boolean(data.studyModeEnabled),
     allowedSites: Array.isArray(data.allowedSites) ? data.allowedSites : [...DEFAULT_SETTINGS.allowedSites],
     ytShieldEnabled: Boolean(data.ytShieldEnabled),

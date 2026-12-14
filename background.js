@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  activeFocusLock,
   findMatchingTimeCap,
   getMsUntilReset,
   getNextIstTimeOccurrenceMs,
@@ -19,6 +20,7 @@ const ALARM_SCHEDULE_TICK = 'studyShieldScheduleTick';
 const ALARM_SCHEDULE_START = 'studyShieldScheduleStart';
 const ALARM_SCHEDULE_END = 'studyShieldScheduleEnd';
 const ALARM_COUNTDOWN_END = 'studyShieldCountdownEnd';
+const ALARM_FOCUS_LOCK = 'studyShieldFocusLockEnd';
 const ALARM_TIME_SHIELD_LIMIT = 'studyShieldTimeShieldLimit';
 const ALARM_TIME_SHIELD_RESET = 'studyShieldTimeShieldReset';
 const ALARM_IST_MIDNIGHT = 'studyShieldIstMidnight';
@@ -37,6 +39,9 @@ async function createPersistentAlarm(name, info) {
 
 // Top-level alarm listener so interval resets and IST midnight rollovers always wake the worker
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === ALARM_FOCUS_LOCK || alarm.name === ALARM_SCHEDULE_TICK) {
+    await syncFocusLock();
+  }
   if (
     alarm.name === ALARM_SCHEDULE_TICK ||
     alarm.name === ALARM_SCHEDULE_START ||
@@ -70,6 +75,18 @@ function buildTimeShieldBlockedUrl(url, cap, now = new Date()) {
   return `${BLOCKED_PAGE}?url=${encodeURIComponent(url)}&reason=timecap&domain=${encodeURIComponent(cap.domain)}&periodHours=${periodHours}&resetMins=${resetMins}`;
 }
 
+async function redirectIfCurrent(tabId, expectedUrl, target) {
+  try {
+    // The user can leave a page while the worker reads storage or scans tabs.
+    const tab = await chrome.tabs.get(tabId);
+    if ((tab.pendingUrl || tab.url) !== expectedUrl) return false;
+    await chrome.tabs.update(tabId, { url: target });
+    return true;
+  } catch {
+    return false; // Tab closed or replaced during navigation.
+  }
+}
+
 async function checkAndRedirectTab(tabId, url) {
   if (typeof tabId !== 'number' || tabId < 0 || !url) return false;
   if (url.startsWith(BLOCKED_PAGE)) return false;
@@ -85,26 +102,18 @@ async function checkAndRedirectTab(tabId, url) {
     const limitMs = (Number(cap.limitMinutes) || 1) * 60000;
     if ((cap.usedMs || 0) >= limitMs) {
       const target = buildTimeShieldBlockedUrl(url, cap, now);
-      try {
-        await chrome.tabs.update(tabId, { url: target });
-        return true;
-      } catch {
-        return false;
-      }
+      return redirectIfCurrent(tabId, url, target);
     }
   }
 
-  // 2. Study Shield allowlist check (YouTube allowed while YouTube Shield is ON)
-  if (!settings.studyModeEnabled) return false;
+  // The lock overrides ordinary study mode without changing its saved state.
+  const lock = activeFocusLock(settings);
+  if (!lock && !settings.studyModeEnabled) return false;
+  const rules = lock || settings;
 
-  if (!isUrlAllowed(url, settings.allowedSites, settings.ytShieldEnabled)) {
+  if (!isUrlAllowed(url, rules.allowedSites, rules.ytShieldEnabled)) {
     const target = `${BLOCKED_PAGE}?url=${encodeURIComponent(url)}`;
-    try {
-      await chrome.tabs.update(tabId, { url: target });
-      return true;
-    } catch {
-      return false;
-    }
+    return redirectIfCurrent(tabId, url, target);
   }
 
   return false;
@@ -135,7 +144,7 @@ chrome.permissions.onAdded.addListener(injectOpenTimers);
 async function enforceOnAllTabs() {
   const tabs = await chrome.tabs.query({});
   for (const tab of tabs) {
-    const url = tab.url || tab.pendingUrl;
+    const url = tab.pendingUrl || tab.url;
     if (tab.id && url) {
       await checkAndRedirectTab(tab.id, url);
     }
@@ -174,11 +183,7 @@ async function reconcileBlockedTimeShieldTabs() {
     const stillCapped = Boolean(activeToday && (cap.usedMs || 0) >= limitMs);
 
     if (!stillCapped) {
-      try {
-        await chrome.tabs.update(tab.id, { url: origUrl });
-      } catch {
-        // Ignore closed tabs
-      }
+      await redirectIfCurrent(tab.id, url, origUrl);
     }
   }
 }
@@ -199,16 +204,12 @@ async function enforceCappedDomainTabs(cap, now = new Date()) {
   const tabs = await chrome.tabs.query({});
   const targetDomain = normalizeTimeDomain(cap.domain);
   for (const tab of tabs) {
-    const url = tab.url || tab.pendingUrl;
+    const url = tab.pendingUrl || tab.url;
     if (!tab.id || !url || url.startsWith(BLOCKED_PAGE) || isExemptUrl(url)) continue;
     const match = findMatchingTimeCap(url, [cap]);
     if (match && normalizeTimeDomain(match.domain) === targetDomain) {
       const redirectUrl = buildTimeShieldBlockedUrl(url, cap, now);
-      try {
-        await chrome.tabs.update(tab.id, { url: redirectUrl });
-      } catch {
-        // Ignore closed tabs
-      }
+      await redirectIfCurrent(tab.id, url, redirectUrl);
     }
   }
 }
@@ -299,6 +300,43 @@ async function refreshTracker({ tabId, focused, tick, reset } = {}) {
       await enforceCappedDomainTabs(cap, now);
     }
   }
+}
+
+// Serialize simultaneous popups, restart recovery and expiry in the worker.
+let lockQueue = Promise.resolve();
+function syncFocusLock(minutes, recovering = false) {
+  const task = lockQueue.then(async () => {
+    const settings = await getSettings();
+    let lock = activeFocusLock(settings);
+    if (minutes !== undefined) {
+      if (lock) throw new Error('Focus Lock is already running.');
+      if (settings.timer.mode === 'countdown' && settings.timer.running) {
+        throw new Error('Pause the normal countdown first.');
+      }
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 360) {
+        throw new Error('Choose 1 to 360 whole minutes.');
+      }
+      lock = {
+        durationMinutes: minutes,
+        endAt: Date.now() + minutes * 60000,
+        allowedSites: [...settings.allowedSites],
+        ytShieldEnabled: settings.ytShieldEnabled
+      };
+      await createPersistentAlarm(ALARM_FOCUS_LOCK, { when: lock.endAt });
+      await chrome.storage.local.set({ focusLock: lock });
+    } else if (lock && recovering) {
+      await createPersistentAlarm(ALARM_FOCUS_LOCK, { when: lock.endAt });
+    } else if (!lock && settings.focusLock) {
+      await chrome.storage.local.remove('focusLock');
+      await chrome.alarms.clear(ALARM_FOCUS_LOCK);
+    } else {
+      return;
+    }
+    await updateBadge(Boolean(lock || settings.studyModeEnabled));
+    if (lock || settings.studyModeEnabled) await enforceOnAllTabs();
+  });
+  lockQueue = task.catch(() => {});
+  return task;
 }
 
 async function syncScheduleAndTimerAlarms() {
@@ -394,7 +432,7 @@ async function syncScheduleAndTimerAlarms() {
       settings = await saveSettings(patch);
     }
 
-    await updateBadge(settings.studyModeEnabled);
+    await updateBadge(Boolean(activeFocusLock(settings) || settings.studyModeEnabled));
     if (settings.studyModeEnabled && studyModeChangedTo === true) {
       await enforceOnAllTabs();
     }
@@ -427,6 +465,7 @@ chrome.runtime.onInstalled.addListener(async () => {
     schedule: { ...DEFAULT_SETTINGS.schedule, ...(existing.schedule || {}) }
   };
   await chrome.storage.local.set(initial);
+  await syncFocusLock(undefined, true);
   await injectOpenTimers();
   await createPersistentAlarm(ALARM_SCHEDULE_TICK, { periodInMinutes: 1 });
   await syncScheduleAndTimerAlarms();
@@ -434,6 +473,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 });
 
 chrome.runtime.onStartup.addListener(async () => {
+  await syncFocusLock(undefined, true);
   await createPersistentAlarm(ALARM_SCHEDULE_TICK, { periodInMinutes: 1 });
   await syncScheduleAndTimerAlarms();
   await flushAndRefreshActiveTracker({ reset: true });
@@ -444,7 +484,7 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
 
   const settings = await getSettings();
   if (changes.studyModeEnabled) {
-    await updateBadge(settings.studyModeEnabled);
+    await updateBadge(Boolean(activeFocusLock(settings) || settings.studyModeEnabled));
     if (settings.studyModeEnabled) {
       await enforceOnAllTabs();
     }
@@ -473,7 +513,9 @@ chrome.webNavigation.onBeforeNavigate.addListener((details) => {
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  const url = changeInfo.url || (changeInfo.status === 'loading' ? tab.url : '');
+  // During loading, tab.url may still belong to the previous page.
+  const url = changeInfo.url || (changeInfo.status === 'loading' ? tab.pendingUrl :
+    changeInfo.status === 'complete' ? tab.url : '');
   if (url) {
     await checkAndRedirectTab(tabId, url);
   }
@@ -493,6 +535,12 @@ if (chrome.windows && chrome.windows.onFocusChanged) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === 'START_FOCUS_LOCK' && sender.url === chrome.runtime.getURL('popup.html')) {
+    syncFocusLock(message.minutes)
+      .then(() => sendResponse({ ok: true }))
+      .catch(error => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
   if (message?.type === 'FLUSH_TIME_CAPS') {
     flushAndRefreshActiveTracker()
       .then(() => getSettings())

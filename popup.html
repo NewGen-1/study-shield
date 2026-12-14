@@ -134,13 +134,17 @@
             </div>
           </div>
         </div>
+        <button type="button" id="startFocusLock" class="btn" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="8" width="14" height="10" rx="3"/><path d="M6 8V6a4 4 0 0 1 8 0v2m-4 4v2"/></svg>
+          Start Focus Lock
+        </button>
       </section>
 
       <section class="card setting">
         <div class="toggle-row">
           <div class="toggle-info">
             <div class="toggle-title">Study Shield</div>
-            <div class="toggle-desc">Allow saved sites plus YouTube if its shield is on.</div>
+            <div class="toggle-desc" id="studyRuleHint">Allow saved sites plus YouTube if its shield is on.</div>
           </div>
           <label class="switch" title="Toggle Study Shield">
             <input type="checkbox" aria-label="Study Shield" id="studyModeToggle" />
@@ -375,6 +379,16 @@
     </footer>
   </div>
 
+  <dialog id="lockDialog" aria-labelledby="lockTitle" aria-describedby="lockTerms">
+    <h2 id="lockTitle">Start Focus Lock for <span id="lockDuration"></span>?</h2>
+    <p id="lockTerms">You can’t pause, reset or turn off Study Shield in this popup until time runs out. Closing Edge won’t stop the clock.</p>
+    <p>Current website rules stay in effect. Edits apply afterward. Local files and PDFs stay accessible.</p>
+    <p id="lockError" role="alert"></p>
+    <form method="dialog">
+      <button type="submit" class="btn btn-muted" autofocus>Cancel</button>
+      <button type="button" class="btn btn-primary" id="confirmLock">Start Focus Lock</button>
+    </form>
+  </dialog>
   <script type="module" src="popup.js"></script>
 </body>
 </html>
