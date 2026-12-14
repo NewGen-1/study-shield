@@ -1,3 +1,13 @@
+/* Keep the clickable still thumbnail underneath YouTube's hover overlays. */
+html.study-shield-no-previews :is(
+  ytd-video-preview, ytd-moving-thumbnail-renderer,
+  ytd-thumbnail-overlay-loading-preview-renderer, #inline-preview-player,
+  #video-preview-container, ytd-thumbnail video, yt-thumbnail-view-model video,
+  .ytThumbnailViewModelHost video, .ytThumbnailViewModelHostWiz video
+) {
+  display: none !important;
+}
+
 /* Block YouTube Shorts */
 html.study-shield-no-shorts ytd-reel-shelf-renderer,
 html.study-shield-no-shorts ytd-rich-shelf-renderer[is-shorts],

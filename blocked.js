@@ -1,4 +1,4 @@
-import { activeFocusLock, getMsUntilReset, getSettings, normalizePeriodHours } from './shared.js';
+import { studyRules, isUrlAllowed, getMsUntilReset, getSettings, normalizePeriodHours } from './shared.js';
 
 const statusPill = document.getElementById('statusPill');
 const pageTitle = document.getElementById('pageTitle');
@@ -58,7 +58,9 @@ openFileBtn.addEventListener('click', () => {
 
 async function renderAllowedSites() {
   const settings = await getSettings();
-  const { allowedSites } = activeFocusLock(settings) || settings;
+  const rules = studyRules(settings);
+  const allowedSites = rules.allowedSites.filter(site =>
+    isUrlAllowed('https://' + site, rules.allowedSites, rules.ytShieldEnabled));
   allowedChips.innerHTML = '';
 
   if (!allowedSites || allowedSites.length === 0) {
@@ -81,5 +83,5 @@ async function renderAllowedSites() {
 
 renderAllowedSites();
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes.focusLock || changes.allowedSites)) renderAllowedSites();
+  if (area === 'local' && (changes.focusLock || changes.allowedSites || changes.ytShieldEnabled)) renderAllowedSites();
 });

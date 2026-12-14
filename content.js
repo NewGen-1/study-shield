@@ -1,5 +1,11 @@
 (() => {
   const CLASS_NO_SHORTS = 'study-shield-no-shorts';
+  const CLASS_NO_PREVIEWS = 'study-shield-no-previews';
+  const PREVIEW_SELECTOR = [
+    'ytd-video-preview', 'ytd-moving-thumbnail-renderer', 'ytd-thumbnail-overlay-loading-preview-renderer',
+    '#inline-preview-player', '#video-preview-container', 'ytd-thumbnail', 'yt-thumbnail-view-model',
+    '.ytThumbnailViewModelHost', '.ytThumbnailViewModelHostWiz'
+  ].join(',');
   const OVERLAY_ID = 'study-shield-video-overlay';
   const FEED_CARD_SELECTOR =
     'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-rich-grid-media, ytd-channel-renderer, ytd-playlist-renderer, ytd-reel-item-renderer, yt-lockup-view-model, .yt-lockup-view-model, .yt-lockup-view-model-wiz, ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2';
@@ -57,7 +63,20 @@
   function applyClasses() {
     const root = document.documentElement;
     if (!root) return;
+    const suppress = settingsLoaded && state.ytShieldEnabled;
+    if (suppress && !root.classList.contains(CLASS_NO_PREVIEWS)) {
+      document.querySelectorAll('video').forEach(stopPreview);
+    }
+    root.classList.toggle(CLASS_NO_PREVIEWS, suppress);
     root.classList.toggle(CLASS_NO_SHORTS, Boolean(state.ytShieldEnabled && state.blockYouTubeShorts));
+  }
+
+  // Preview players can live outside the hovered card. Leave normal players,
+  // thumbnail links and their mouse/keyboard events alone.
+  function stopPreview(video) {
+    if (!video.closest(PREVIEW_SELECTOR)) return false;
+    if (!video.paused) video.pause();
+    return true;
   }
 
   function normalizeChannelPath(href) {
@@ -561,6 +580,9 @@
     document.addEventListener(
       evtName,
       (event) => {
+        if ((evtName === 'play' || evtName === 'playing') && settingsLoaded &&
+            state.ytShieldEnabled && event.target instanceof HTMLVideoElement &&
+            stopPreview(event.target)) return;
         if (!shouldHoldPlayback()) return;
         if (event.target instanceof HTMLVideoElement) {
           enforcePauseOnVideo(event.target, true);

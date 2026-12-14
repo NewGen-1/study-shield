@@ -1,6 +1,7 @@
 import {
   DEFAULT_SETTINGS,
   activeFocusLock,
+  studyRules,
   findMatchingTimeCap,
   getMsUntilReset,
   getNextIstTimeOccurrenceMs,
@@ -107,9 +108,8 @@ async function checkAndRedirectTab(tabId, url) {
   }
 
   // The lock overrides ordinary study mode without changing its saved state.
-  const lock = activeFocusLock(settings);
-  if (!lock && !settings.studyModeEnabled) return false;
-  const rules = lock || settings;
+  if (!activeFocusLock(settings) && !settings.studyModeEnabled) return false;
+  const rules = studyRules(settings);
 
   if (!isUrlAllowed(url, rules.allowedSites, rules.ytShieldEnabled)) {
     const target = `${BLOCKED_PAGE}?url=${encodeURIComponent(url)}`;
@@ -302,11 +302,34 @@ async function refreshTracker({ tabId, focused, tick, reset } = {}) {
   }
 }
 
+async function ringTimerBell(endAt) {
+  // Skip stale completions when Edge reopens long after the session ended.
+  if (Date.now() - endAt > 60000) return;
+  try {
+    if (!await chrome.offscreen.hasDocument()) {
+      await chrome.offscreen.createDocument({
+        url: 'bell.html',
+        reasons: ['AUDIO_PLAYBACK'],
+        justification: 'Play a brief bell at the end of a study countdown or Focus Lock.'
+      });
+    }
+    const result = await chrome.runtime.sendMessage({ type: 'RING_TIMER_BELL' });
+    if (!result?.ok) throw new Error(result?.error || 'Bell did not respond');
+  } catch (error) {
+    console.warn('Timer bell unavailable', error);
+  }
+}
+
+// Both countdown modes yield to an active daily schedule.
+function shouldEndStudyMode(schedule, now) {
+  return schedule.repeat !== 'everyday' || !isScheduleActiveAt(schedule, now);
+}
+
 // Serialize simultaneous popups, restart recovery and expiry in the worker.
 let lockQueue = Promise.resolve();
 function syncFocusLock(minutes, recovering = false) {
   const task = lockQueue.then(async () => {
-    const settings = await getSettings();
+    let settings = await getSettings();
     let lock = activeFocusLock(settings);
     if (minutes !== undefined) {
       if (lock) throw new Error('Focus Lock is already running.');
@@ -327,7 +350,14 @@ function syncFocusLock(minutes, recovering = false) {
     } else if (lock && recovering) {
       await createPersistentAlarm(ALARM_FOCUS_LOCK, { when: lock.endAt });
     } else if (!lock && settings.focusLock) {
-      await chrome.storage.local.remove('focusLock');
+      const endAt = settings.focusLock.endAt;
+      // Clear both in one write so the popup never restores a pre-lock ON switch.
+      const patch = { focusLock: null };
+      if (shouldEndStudyMode(settings.schedule, new Date())) {
+        patch.studyModeEnabled = false;
+      }
+      settings = await saveSettings(patch);
+      void ringTimerBell(endAt);
       await chrome.alarms.clear(ALARM_FOCUS_LOCK);
     } else {
       return;
@@ -413,8 +443,7 @@ async function syncScheduleAndTimerAlarms() {
         patch.timer = timer;
         await chrome.alarms.clear(ALARM_COUNTDOWN_END);
 
-        // During daily study hours, the schedule controls when the shield ends.
-        if (sched.repeat !== 'everyday' || !isScheduleActiveAt(sched, now)) {
+        if (shouldEndStudyMode(sched, now)) {
           studyModeChangedTo = false;
         }
       } else {
@@ -429,7 +458,9 @@ async function syncScheduleAndTimerAlarms() {
     }
 
     if (Object.keys(patch).length > 0) {
+      const endAt = settings.timer.endAt;
       settings = await saveSettings(patch);
+      if (patch.timer) void ringTimerBell(endAt);
     }
 
     await updateBadge(Boolean(activeFocusLock(settings) || settings.studyModeEnabled));
@@ -485,10 +516,9 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   const settings = await getSettings();
   if (changes.studyModeEnabled) {
     await updateBadge(Boolean(activeFocusLock(settings) || settings.studyModeEnabled));
-    if (settings.studyModeEnabled) {
-      await enforceOnAllTabs();
-    }
-  } else if ((changes.allowedSites || changes.ytShieldEnabled) && settings.studyModeEnabled) {
+  }
+  if ((changes.studyModeEnabled || changes.allowedSites || changes.ytShieldEnabled) &&
+      (settings.studyModeEnabled || activeFocusLock(settings))) {
     await enforceOnAllTabs();
   }
 

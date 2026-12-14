@@ -476,15 +476,19 @@ function renderTimeShields() {
   }
 }
 
+function renderYouTubeSwitches(settings) {
+  const enabled = settings.ytShieldEnabled;
+  ytFocusToggle.checked = enabled;
+  shortsToggle.checked = enabled && settings.blockYouTubeShorts;
+  hideBlockedToggle.checked = enabled && settings.hideBlockedVideos;
+  shortsToggle.disabled = hideBlockedToggle.disabled = !enabled;
+  document.getElementById('ytSubToggles').classList.toggle('disabled', !enabled);
+}
+
 function render(settings) {
   currentState = settings;
 
-  ytFocusToggle.checked = settings.ytShieldEnabled;
-  shortsToggle.checked = settings.blockYouTubeShorts;
-  hideBlockedToggle.checked = settings.hideBlockedVideos;
-  shortsToggle.disabled = !settings.ytShieldEnabled;
-
-  shortsToggle.closest('.toggle-row').classList.toggle('disabled', !settings.ytShieldEnabled);
+  renderYouTubeSwitches(settings);
 
 
   ytBadge.textContent = settings.ytShieldEnabled ? 'YouTube on' : 'YouTube off';
@@ -734,15 +738,23 @@ studyModeToggle.addEventListener('change', async () => {
 });
 
 ytFocusToggle.addEventListener('change', async () => {
-  const updated = await saveSettings({ ytShieldEnabled: ytFocusToggle.checked });
-  render(updated);
+  // Re-enabling the shield unlocks the switches without restoring old filters.
+  const patch = {
+    ytShieldEnabled: ytFocusToggle.checked,
+    blockYouTubeShorts: false,
+    hideBlockedVideos: false
+  };
+  renderYouTubeSwitches(patch);
+  render(await saveSettings(patch));
 });
 
 hideBlockedToggle.addEventListener('change', async () => {
+  if (!ytFocusToggle.checked) return renderYouTubeSwitches({ ytShieldEnabled: false });
   render(await saveSettings({ hideBlockedVideos: hideBlockedToggle.checked }));
 });
 
 shortsToggle.addEventListener('change', async () => {
+  if (!ytFocusToggle.checked) return renderYouTubeSwitches({ ytShieldEnabled: false });
   const updated = await saveSettings({ blockYouTubeShorts: shortsToggle.checked });
   render(updated);
 });

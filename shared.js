@@ -328,8 +328,10 @@ export function isExemptUrl(url) {
 }
 
 export function isYouTubeHost(hostname) {
-  const h = (hostname || '').toLowerCase().replace(/^www\./, '');
-  return h === 'youtube.com' || h.endsWith('.youtube.com') || h === 'youtu.be';
+  const h = (hostname || '').toLowerCase().replace(/\.$/, '');
+  return ['youtube.com', 'youtu.be', 'youtube-nocookie.com'].some(
+    domain => h === domain || h.endsWith('.' + domain)
+  );
 }
 
 /**
@@ -347,9 +349,8 @@ export function isUrlAllowed(url, allowedSites = [], ytShieldEnabled = false) {
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
-  if (ytShieldEnabled && isYouTubeHost(hostname)) {
-    return true;
-  }
+  // A saved site or path must never grant unfiltered YouTube access.
+  if (isYouTubeHost(hostname)) return Boolean(ytShieldEnabled);
 
   const pathname = parsed.pathname.toLowerCase();
 
@@ -497,6 +498,13 @@ export function activeFocusLock(settings, now = Date.now()) {
   return lock && lock.endAt > now ? lock : null;
 }
 
+export function studyRules(settings) {
+  const lock = activeFocusLock(settings);
+  if (!lock) return settings;
+  // A lock can lose YouTube access when filtering stops, but cannot gain new access.
+  return { ...lock, ytShieldEnabled: lock.ytShieldEnabled && settings.ytShieldEnabled };
+}
+
 export async function getSettings() {
   const data = await chrome.storage.local.get(DEFAULT_SETTINGS);
   return {
@@ -504,8 +512,8 @@ export async function getSettings() {
     studyModeEnabled: Boolean(data.studyModeEnabled),
     allowedSites: Array.isArray(data.allowedSites) ? data.allowedSites : [...DEFAULT_SETTINGS.allowedSites],
     ytShieldEnabled: Boolean(data.ytShieldEnabled),
-    blockYouTubeShorts: Boolean(data.blockYouTubeShorts),
-    hideBlockedVideos: data.hideBlockedVideos !== false,
+    blockYouTubeShorts: Boolean(data.ytShieldEnabled && data.blockYouTubeShorts),
+    hideBlockedVideos: Boolean(data.ytShieldEnabled && data.hideBlockedVideos !== false),
     allowedChannels: Array.isArray(data.allowedChannels) ? data.allowedChannels : [],
     blockedChannels: Array.isArray(data.blockedChannels) ? data.blockedChannels : [],
     timeCaps: Array.isArray(data.timeCaps) ? data.timeCaps : [],
